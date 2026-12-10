@@ -2,6 +2,9 @@
 
 All notable changes to this project will be documented in this file.
 
+### 1.46.0.0
+- Upgrade underlying libraries (Gradle etc)
+
 ### 1.45.0.0
 - Upgrade underlying libraries (Gradle etc)
 
