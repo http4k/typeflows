@@ -4,6 +4,7 @@ import com.natpryce.hamkrest.assertion.assertThat
 import com.natpryce.hamkrest.containsSubstring
 import com.natpryce.hamkrest.equalTo
 import org.http4k.core.HttpHandler
+import org.http4k.core.Method.GET
 import org.http4k.core.Method.POST
 import org.http4k.core.Request
 import org.http4k.core.Response
@@ -45,6 +46,24 @@ class TelemetryPostingTest {
         val unreachable: HttpHandler = { throw ConnectException("no route to host") }
 
         postTelemetry(unreachable, endpoint, aReport())
+    }
+
+    @Test
+    fun `pings the endpoint`() {
+        val sent = mutableListOf<Request>()
+
+        pingTelemetry(recording(sent), endpoint)
+
+        val request = sent.single()
+        assertThat(request.method, equalTo(GET))
+        assertThat(request.uri.toString(), equalTo("$endpoint/ping"))
+    }
+
+    @Test
+    fun `ignores a failure to reach the endpoint when pinging`() {
+        val unreachable: HttpHandler = { throw ConnectException("no route to host") }
+
+        pingTelemetry(unreachable, endpoint)
     }
 
     private fun aReport() = buildTelemetryReport(

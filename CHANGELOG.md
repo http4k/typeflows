@@ -2,6 +2,10 @@
 
 All notable changes to this project will be documented in this file.
 
+### 1.50.0.0
+- Upgrade underlying libraries (Gradle etc)
+- Build telemetry plugin tweaks
+
 ### 1.49.0.0
 - Upgrade underlying libraries (Gradle etc)
 

@@ -5,6 +5,8 @@ import com.natpryce.hamkrest.containsSubstring
 import com.natpryce.hamkrest.equalTo
 import com.natpryce.hamkrest.lessThan
 import org.gradle.testkit.runner.GradleRunner
+import org.http4k.core.Method.GET
+import org.http4k.core.Method.POST
 import org.http4k.core.Request
 import org.http4k.core.Response
 import org.http4k.core.Status
@@ -37,6 +39,28 @@ class BuildTelemetryPluginTest {
         assertThat(received.bodyString(), containsSubstring(""""os":""""))
         assertThat(received.bodyString(), containsSubstring(""""cores":"""))
         assertThat(received.bodyString(), containsSubstring(""""timestamp":""""))
+    }
+
+    @Test
+    fun `pings the endpoint when the build starts`(@TempDir dir: Path) {
+        val endpoint = FakeEndpoint()
+
+        endpoint.use { buildIn(dir, it, ciEnv()).build() }
+
+        assertThat(endpoint.awaitPing().uri.path, equalTo("/build/telemetry/ping"))
+    }
+
+    @Test
+    fun `pings the endpoint when the configuration cache is reused`(@TempDir dir: Path) {
+        val endpoint = FakeEndpoint()
+
+        endpoint.use {
+            buildIn(dir, it, ciEnv(), "--configuration-cache").build()
+            buildIn(dir, it, ciEnv(), "--configuration-cache").build()
+        }
+
+        endpoint.awaitPing()
+        endpoint.awaitPing()
     }
 
     @Test
@@ -109,19 +133,21 @@ class BuildTelemetryPluginTest {
 }
 
 class FakeEndpoint(status: Status = ACCEPTED) : AutoCloseable {
-    private val received = LinkedBlockingQueue<Request>()
+    private val received = mapOf(GET to LinkedBlockingQueue<Request>(), POST to LinkedBlockingQueue())
 
     private val server = ServerFilters.GZip()
         // the request body is a stream that closes when the handler returns - read it now
-        .then { request: Request -> received.add(request.body(request.bodyString())); Response(status) }
+        .then { request: Request -> received.getValue(request.method).add(request.body(request.bodyString())); Response(status) }
         .asServer(SunHttp(0))
         .start()
 
     val url = "http://localhost:${server.port()}/build/telemetry"
 
-    fun awaitOne(): Request = received.poll(10, SECONDS) ?: error("no telemetry received")
+    fun awaitOne(): Request = received.getValue(POST).poll(10, SECONDS) ?: error("no telemetry received")
 
-    fun drain(): List<Request> = received.toList()
+    fun awaitPing(): Request = received.getValue(GET).poll(10, SECONDS) ?: error("no ping received")
+
+    fun drain(): List<Request> = received.values.flatMap { it.toList() }
 
     override fun close() {
         server.stop()

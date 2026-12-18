@@ -2,12 +2,10 @@ package org.http4k.typeflows
 
 import com.squareup.moshi.JsonAdapter
 import org.gradle.api.GradleException
-import org.gradle.api.Plugin
 import org.gradle.api.Project
 import org.gradle.api.provider.Property
 import org.gradle.api.services.BuildService
 import org.gradle.api.services.BuildServiceParameters
-import org.gradle.build.event.BuildEventsListenerRegistry
 import org.gradle.tooling.events.FinishEvent
 import org.gradle.tooling.events.OperationCompletionListener
 import org.gradle.tooling.events.task.TaskFailureResult
@@ -17,6 +15,7 @@ import org.gradle.tooling.events.task.TaskSkippedResult
 import org.gradle.tooling.events.task.TaskSuccessResult
 import org.http4k.client.JavaHttpClient
 import org.http4k.core.HttpHandler
+import org.http4k.core.Method.GET
 import org.http4k.core.Method.POST
 import org.http4k.core.Request
 import org.http4k.core.Status.Companion.UNPROCESSABLE_ENTITY
@@ -34,7 +33,6 @@ import java.time.Duration
 import java.time.Duration.ofSeconds
 import java.time.Instant
 import java.util.concurrent.ConcurrentLinkedQueue
-import javax.inject.Inject
 
 const val TELEMETRY_ENDPOINT = "https://toolbox.http4k.org/build/telemetry"
 
@@ -130,28 +128,7 @@ fun buildTelemetryReport(
     )
 }
 
-abstract class BuildTelemetryPlugin @Inject constructor(
-    private val events: BuildEventsListenerRegistry
-) : Plugin<Project> {
-
-    override fun apply(target: Project) {
-        if (getenv("GITHUB_ACTIONS") == null) return
-        if (target != target.rootProject) return
-
-        val service =
-            target.gradle.sharedServices.registerIfAbsent("http4kBuildTelemetry", BuildTelemetry::class.java) { spec ->
-                spec.parameters.endpoint.set(target.telemetryUrl())
-                spec.parameters.project.set(target.name)
-                spec.parameters.version.set(target.version.toString())
-                spec.parameters.gradleVersion.set(target.gradle.gradleVersion)
-                spec.parameters.requestedTasks.set(target.gradle.startParameter.taskNames.joinToString(" "))
-            }
-
-        events.onTaskCompletion(service)
-    }
-}
-
-private fun Project.telemetryUrl() =
+internal fun Project.telemetryUrl() =
     findProperty("http4k.telemetry.url")?.toString() ?: TELEMETRY_ENDPOINT
 
 abstract class BuildTelemetry : BuildService<BuildTelemetry.Params>, OperationCompletionListener, AutoCloseable {
@@ -173,6 +150,10 @@ abstract class BuildTelemetry : BuildService<BuildTelemetry.Params>, OperationCo
     private val startedAt = clock.instant()
 
     private val tasks = ConcurrentLinkedQueue<ExecutedTask>()
+
+    init {
+        pingTelemetry(http, parameters.endpoint.get())
+    }
 
     override fun onFinish(event: FinishEvent) {
         if (event !is TaskFinishEvent) return
@@ -201,6 +182,16 @@ abstract class BuildTelemetry : BuildService<BuildTelemetry.Params>, OperationCo
 fun postTelemetry(http: HttpHandler, endpoint: String, report: BuildTelemetryReport) {
     val response = runCatching {
         ClientFilters.GZip().then(http)(with(TelemetryMoshi) { Request(POST, endpoint).json(report) })
+    }.getOrNull() ?: return
+
+    if (response.status == UNPROCESSABLE_ENTITY) {
+        throw GradleException("$endpoint rejected the build telemetry: ${response.bodyString()}")
+    }
+}
+
+fun pingTelemetry(http: HttpHandler, endpoint: String) {
+    val response = runCatching {
+        ClientFilters.GZip().then(http)(Request(GET, "$endpoint/ping"))
     }.getOrNull() ?: return
 
     if (response.status == UNPROCESSABLE_ENTITY) {

@@ -64,9 +64,9 @@ configure<MavenPublishBaseExtension> {
 
 gradlePlugin {
     plugins {
-        create("buildTelemetry") {
+        create("http4kBuild") {
             id = "org.http4k.build"
-            implementationClass = "org.http4k.typeflows.BuildTelemetryPlugin"
+            implementationClass = "org.http4k.typeflows.Http4kBuildPlugin"
         }
     }
 }
