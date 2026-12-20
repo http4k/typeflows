@@ -47,7 +47,7 @@ class BuildTelemetryPluginTest {
 
         endpoint.use { buildIn(dir, it, ciEnv()).build() }
 
-        assertThat(endpoint.awaitPing().uri.path, equalTo("/build/telemetry/ping"))
+        assertThat(endpoint.awaitPing().uri.path, equalTo("/build/telemetry"))
     }
 
     @Test
