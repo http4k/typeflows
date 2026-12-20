@@ -55,8 +55,8 @@ configure<MavenPublishBaseExtension> {
                     .appendNode("developerConnection", "scm:git:git@github.com:http4k/typeflows.git")
 
                 asNode().appendNode("licenses").appendNode("license")
-                    .appendNode("name", "Apache-2.0").parent()
-                    .appendNode("url", "https://www.apache.org/licenses/LICENSE-2.0")
+                    .appendNode("name", "http4k Commercial License").parent()
+                    .appendNode("url", "https://http4k.org/commercial-license").parent()
             }
         }
     }

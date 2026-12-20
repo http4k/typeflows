@@ -13,6 +13,7 @@ import org.http4k.core.Status.Companion.INTERNAL_SERVER_ERROR
 import org.junit.jupiter.api.Test
 import java.net.ConnectException
 import java.time.Instant
+import java.util.UUID
 import java.util.zip.GZIPInputStream
 
 class TelemetryPostingTest {
@@ -52,18 +53,27 @@ class TelemetryPostingTest {
     fun `pings the endpoint`() {
         val sent = mutableListOf<Request>()
 
-        pingTelemetry(recording(sent), endpoint)
+        pingTelemetry(recording(sent), endpoint, mapOf(
+            "GITHUB_REPOSITORY" to "http4k/http4k",
+            "GITHUB_WORKFLOW" to "build-some-stuff",
+            "GITHUB_REF" to "/refs/heads/master",
+            "GITHUB_SHA" to UUID.randomUUID().toString(),
+            "GITHUB_ACTOR" to "bob",
+            "GITHUB_SERVER_URL" to "github.com",
+            "GITHUB_TRIGGERING_ACTOR" to "bob"
+        ))
 
         val request = sent.single()
+        println(request)
         assertThat(request.method, equalTo(GET))
-        assertThat(request.uri.toString(), equalTo("$endpoint/ping"))
+        assertThat(request.uri.toString(), equalTo(endpoint))
     }
 
     @Test
     fun `ignores a failure to reach the endpoint when pinging`() {
         val unreachable: HttpHandler = { throw ConnectException("no route to host") }
 
-        pingTelemetry(unreachable, endpoint)
+        pingTelemetry(unreachable, endpoint, mapOf())
     }
 
     private fun aReport() = buildTelemetryReport(

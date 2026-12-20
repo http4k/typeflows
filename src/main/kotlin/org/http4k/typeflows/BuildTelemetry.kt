@@ -13,6 +13,7 @@ import org.gradle.tooling.events.task.TaskFinishEvent
 import org.gradle.tooling.events.task.TaskOperationResult
 import org.gradle.tooling.events.task.TaskSkippedResult
 import org.gradle.tooling.events.task.TaskSuccessResult
+import org.http4k.base64Encode
 import org.http4k.client.JavaHttpClient
 import org.http4k.core.HttpHandler
 import org.http4k.core.Method.GET
@@ -22,6 +23,7 @@ import org.http4k.core.Status.Companion.UNPROCESSABLE_ENTITY
 import org.http4k.core.then
 import org.http4k.filter.ClientFilters
 import org.http4k.format.ConfigurableMoshi
+import org.http4k.format.Moshi
 import org.http4k.format.standardConfig
 import se.ansman.kotshi.JsonSerializable
 import se.ansman.kotshi.KotshiJsonAdapterFactory
@@ -152,7 +154,7 @@ abstract class BuildTelemetry : BuildService<BuildTelemetry.Params>, OperationCo
     private val tasks = ConcurrentLinkedQueue<ExecutedTask>()
 
     init {
-        pingTelemetry(http, parameters.endpoint.get())
+        pingTelemetry(http, parameters.endpoint.get(), getenv())
     }
 
     override fun onFinish(event: FinishEvent) {
@@ -189,9 +191,12 @@ fun postTelemetry(http: HttpHandler, endpoint: String, report: BuildTelemetryRep
     }
 }
 
-fun pingTelemetry(http: HttpHandler, endpoint: String) {
+fun pingTelemetry(http: HttpHandler, endpoint: String, env: Map<String, String>) {
+    val request = Request(GET, endpoint)
+        .header("x-build-telemetry", Moshi.asFormatString(GithubDetails.detect(env)).base64Encode())
+
     val response = runCatching {
-        ClientFilters.GZip().then(http)(Request(GET, "$endpoint/ping"))
+        ClientFilters.GZip().then(http)(request)
     }.getOrNull() ?: return
 
     if (response.status == UNPROCESSABLE_ENTITY) {
