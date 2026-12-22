@@ -16,7 +16,7 @@ import java.time.Instant
 import java.util.UUID
 import java.util.zip.GZIPInputStream
 
-class TelemetryPostingTest {
+class BuildTelemetryTest {
 
     private val endpoint = "https://toolbox.http4k.org/build/telemetry"
 
@@ -53,7 +53,9 @@ class TelemetryPostingTest {
     fun `pings the endpoint`() {
         val sent = mutableListOf<Request>()
 
-        pingTelemetry(recording(sent), endpoint, mapOf(
+        pingTelemetry(
+            recording(sent), endpoint, GithubDetails.detect(
+                mapOf(
             "GITHUB_REPOSITORY" to "http4k/http4k",
             "GITHUB_WORKFLOW" to "build-some-stuff",
             "GITHUB_REF" to "/refs/heads/master",
@@ -61,7 +63,9 @@ class TelemetryPostingTest {
             "GITHUB_ACTOR" to "bob",
             "GITHUB_SERVER_URL" to "github.com",
             "GITHUB_TRIGGERING_ACTOR" to "bob"
-        ))
+                )
+            ), BuildDetails("foo", "1", "0.0.0", "hello world")
+        )
 
         val request = sent.single()
         println(request)
@@ -73,7 +77,7 @@ class TelemetryPostingTest {
     fun `ignores a failure to reach the endpoint when pinging`() {
         val unreachable: HttpHandler = { throw ConnectException("no route to host") }
 
-        pingTelemetry(unreachable, endpoint, mapOf())
+        pingTelemetry(unreachable, endpoint, GithubDetails.detect(mapOf()), BuildDetails("foo", "1", "0.0.0", "hello world"))
     }
 
     private fun aReport() = buildTelemetryReport(

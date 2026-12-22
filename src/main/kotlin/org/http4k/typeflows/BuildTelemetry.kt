@@ -1,6 +1,8 @@
 package org.http4k.typeflows
 
 import com.squareup.moshi.JsonAdapter
+import io.typeflows.github.workflow.GitHub
+import io.typeflows.github.workflow.GitHub.env
 import org.gradle.api.GradleException
 import org.gradle.api.Project
 import org.gradle.api.provider.Property
@@ -42,6 +44,9 @@ object TelemetryMoshi : ConfigurableMoshi(standardConfig(TelemetryJsonAdapterFac
 
 @KotshiJsonAdapterFactory
 object TelemetryJsonAdapterFactory : JsonAdapter.Factory by KotshiTelemetryJsonAdapterFactory
+
+@JsonSerializable
+data class ShortBuildTelemetry(val github: GithubDetails, val build: BuildDetails?)
 
 @JsonSerializable
 data class BuildTelemetryReport(
@@ -154,7 +159,7 @@ abstract class BuildTelemetry : BuildService<BuildTelemetry.Params>, OperationCo
     private val tasks = ConcurrentLinkedQueue<ExecutedTask>()
 
     init {
-        pingTelemetry(http, parameters.endpoint.get(), getenv())
+        pingTelemetry(http, parameters.endpoint.get(), GithubDetails.detect(getenv()), buildDetails())
     }
 
     override fun onFinish(event: FinishEvent) {
@@ -171,13 +176,15 @@ abstract class BuildTelemetry : BuildService<BuildTelemetry.Params>, OperationCo
     private fun report() = buildTelemetryReport(
         clock = clock,
         startedAt = startedAt,
-        build = BuildDetails(
-            parameters.project.get(),
-            parameters.version.get(),
-            parameters.gradleVersion.get(),
-            parameters.requestedTasks.get()
-        ),
+        build = buildDetails(),
         tasks = tasks.toList()
+    )
+
+    private fun buildDetails() = BuildDetails(
+        parameters.project.get(),
+        parameters.version.get(),
+        parameters.gradleVersion.get(),
+        parameters.requestedTasks.get()
     )
 }
 
@@ -191,13 +198,14 @@ fun postTelemetry(http: HttpHandler, endpoint: String, report: BuildTelemetryRep
     }
 }
 
-fun pingTelemetry(http: HttpHandler, endpoint: String, env: Map<String, String>) {
+fun pingTelemetry(http: HttpHandler, endpoint: String, github: GithubDetails, build: BuildDetails) {
     val request = Request(GET, endpoint)
-        .header("x-build-telemetry", Moshi.asFormatString(GithubDetails.detect(env)).base64Encode())
+        .header(
+            "x-build-telemetry",
+            Moshi.asFormatString(ShortBuildTelemetry(github, build)).base64Encode()
+        )
 
-    val response = runCatching {
-        ClientFilters.GZip().then(http)(request)
-    }.getOrNull() ?: return
+    val response = runCatching { ClientFilters.GZip().then(http)(request) }.getOrNull() ?: return
 
     if (response.status == UNPROCESSABLE_ENTITY) {
         throw GradleException("$endpoint rejected the build telemetry: ${response.bodyString()}")
